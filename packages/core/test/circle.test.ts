@@ -251,6 +251,24 @@ test('errors other than InvalidTimeZoneError are not swallowed', () => {
   expect(() => build([...twoKnown(), broken])).toThrow(TypeError);
 });
 
+test('cross-zone circle across a DST change: Toronto + London, London falls back Oct 25', () => {
+  // Default 8-23 hours, fresh sync, no busy. Toronto stays EDT (UTC-4, falls back Nov 1);
+  // London is BST (UTC+1) until Oct 25 01:00Z, then GMT. Expected instants computed
+  // independently with Intl (minute walk, 08:00 <= local hour < 23:00 in both zones).
+  const range = { start: utc('2026-10-24T00:00Z'), end: utc('2026-10-27T00:00Z') };
+  const { slots } = build([
+    member('a'),
+    member('b', { meta: meta('b', { timeZone: 'Europe/London' }) }),
+  ], { range });
+  expect(slots.filter((s) => s.allFree)).toEqual([
+    { start: utc('2026-10-24T12:00Z'), end: utc('2026-10-24T22:00Z'), free: 2, unknown: 0, total: 2, allFree: true },
+    { start: utc('2026-10-25T12:00Z'), end: utc('2026-10-25T23:00Z'), free: 2, unknown: 0, total: 2, allFree: true },
+    { start: utc('2026-10-26T12:00Z'), end: utc('2026-10-26T23:00Z'), free: 2, unknown: 0, total: 2, allFree: true },
+  ]);
+  expect(slots[0]!.start).toBe(range.start);
+  expect(slots[slots.length - 1]!.end).toBe(range.end);
+});
+
 test('empty or inverted range gives no slots but still lists members', () => {
   for (const range of [{ start: RANGE.start, end: RANGE.start }, { start: RANGE.end, end: RANGE.start }]) {
     const result = build(twoKnown(), { range });
