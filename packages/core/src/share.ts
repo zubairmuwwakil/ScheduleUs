@@ -3,11 +3,14 @@ import type {
 } from './types.ts';
 import { SHARE_WINDOW_DAYS } from './constants.ts';
 import { mergeIntervals } from './intervals.ts';
+import { availableWindows } from './rules.ts';
 import { hasManualData, memberState } from './state.ts';
 import { visibleBusyFor } from './privacy.ts';
 
 export type ShareAvailability = {
   state: MemberState; lastUpdatedAt: number | null; range: Interval; busy: Interval[];
+  /** The owner's daily available hours in their zone over `range`; outside them they are unavailable, not free. */
+  available: Interval[];
 };
 
 /**
@@ -29,5 +32,6 @@ export function buildShareAvailability(input: {
     events, responses, range,
   });
   const busy = mergeIntervals(visible).map((i) => ({ start: i.start, end: i.end }));
-  return { state, lastUpdatedAt, range, busy };
+  const available = availableWindows(meta, range).map((i) => ({ start: i.start, end: i.end }));
+  return { state, lastUpdatedAt, range, busy, available };
 }

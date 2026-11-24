@@ -76,6 +76,22 @@ test('private and titled items all appear as plain busy', () => {
   expect(JSON.stringify(r)).not.toMatch(/Secret|Dentist|Therapy|Game night/);
 });
 
+test('available is the owner\'s daily available hours over the window (Toronto, 8-23 EST)', () => {
+  // Window Nov 24 12:00Z (07:00 EST) to Dec 22 12:00Z; EST (UTC-5) throughout. Expected
+  // instants computed independently with Intl: 13:00Z to 04:00Z next day, Nov 24..Dec 21.
+  const r = build({ blocks: [block('2026-11-25T14:00Z', '2026-11-25T16:00Z')] });
+  expect(r.state).toBe('known');
+  expect(r.available).toHaveLength(28);
+  expect(r.available[0]).toEqual({ start: utc('2026-11-24T13:00Z'), end: utc('2026-11-25T04:00Z') });
+  expect(r.available[27]).toEqual({ start: utc('2026-12-21T13:00Z'), end: utc('2026-12-22T04:00Z') });
+  expect(r.available).toEqual(Array.from({ length: 28 }, (_, i) => ({
+    start: utc('2026-11-24T13:00Z') + i * DAY, end: utc('2026-11-25T04:00Z') + i * DAY,
+  })));
+  for (const a of r.available) expect(Object.keys(a).sort()).toEqual(['end', 'start']);
+  // busy is unchanged by the addition.
+  expect(r.busy).toEqual([{ start: utc('2026-11-25T14:00Z'), end: utc('2026-11-25T16:00Z') }]);
+});
+
 test('stale synced user reports unknown', () => {
   const lastSyncAt = NOW - core.STALE_AFTER_MS - 1;
   const r = build({ meta: meta({ lastSyncAt }) });
