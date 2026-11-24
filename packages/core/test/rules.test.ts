@@ -56,3 +56,25 @@ test('available window crossing midnight (18:00-02:00) is merged and clipped', (
     { start: utc('2026-11-24T23:00Z'), end: utc('2026-11-25T05:00Z') },
   ]);
 });
+
+test('ambiguous fall-back times resolve to the earlier instant (Toronto Nov 1 01:00-01:30)', () => {
+  const SUN_0100_0130: ManualRule = { ...MON_9_17, id:'r5', weekdays:[0], startMinute:60, endMinute:90 };
+  // 01:00 and 01:30 occur twice; first occurrence is EDT (UTC-4)
+  const out = expandRules([SUN_0100_0130], TOR, { start: utc('2026-11-01T00:00Z'), end: utc('2026-11-02T00:00Z') });
+  expect(out.map(o => [o.start, o.end])).toEqual([[utc('2026-11-01T05:00Z'), utc('2026-11-01T05:30Z')]]);
+});
+
+test('ambiguous fall-back end in London (Oct 25 2026) resolves to BST', () => {
+  const SUN_0000_0130: ManualRule = { ...MON_9_17, id:'r6', weekdays:[0], startMinute:0, endMinute:90 };
+  // 00:00 BST = Oct 24 23:00Z; 01:30 is ambiguous, earlier is BST = 00:30Z
+  const out = expandRules([SUN_0000_0130], 'Europe/London',
+    { start: utc('2026-10-24T12:00Z'), end: utc('2026-10-26T00:00Z') });
+  expect(out.map(o => [o.start, o.end])).toEqual([[utc('2026-10-24T23:00Z'), utc('2026-10-25T00:30Z')]]);
+});
+
+test('spring-forward gap start shifts forward (Toronto Sun 02:00-04:00 on Mar 8 2026)', () => {
+  const SUN_0200_0400: ManualRule = { ...MON_9_17, id:'r7', weekdays:[0], startMinute:120, endMinute:240 };
+  // 02:00 does not exist -> 03:00 EDT = 07:00Z; 04:00 EDT = 08:00Z
+  const out = expandRules([SUN_0200_0400], TOR, { start: utc('2026-03-08T00:00Z'), end: utc('2026-03-09T00:00Z') });
+  expect(out.map(o => [o.start, o.end])).toEqual([[utc('2026-03-08T07:00Z'), utc('2026-03-08T08:00Z')]]);
+});

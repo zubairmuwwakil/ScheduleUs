@@ -1,8 +1,10 @@
-import { TZDate } from '@date-fns/tz';
+import { tzOffset } from '@date-fns/tz';
 import type { AvailabilityMeta, Interval, ManualRule } from './types.ts';
 import { clipIntervals } from './intervals.ts';
 
 const DAY_MINUTES = 1440;
+const MINUTE_MS = 60_000;
+const DAY_MS = DAY_MINUTES * MINUTE_MS;
 
 /** A local calendar date. Calendar arithmetic is done in UTC, which has no DST. */
 type LocalDay = { y: number; m: number; d: number; weekday: number; iso: string };
@@ -16,12 +18,35 @@ function localDay(y: number, m: number, d: number): LocalDay {
   return { y: yy, m: mm, d: dd, weekday: c.getUTCDay(), iso };
 }
 
-/** Epoch ms of `minute` minutes after local midnight of `day` in `timeZone` (minute may exceed 1440). */
+/** Offset of `timeZone` from UTC at `instant`, in ms (positive east). Host-zone independent. */
+function offsetMs(timeZone: string, instant: number): number {
+  return tzOffset(timeZone, new Date(instant)) * MINUTE_MS;
+}
+
+/** The local calendar date of `instant` in `timeZone`. */
+function localDayOf(instant: number, timeZone: string): LocalDay {
+  const c = new Date(instant + offsetMs(timeZone, instant));
+  return localDay(c.getUTCFullYear(), c.getUTCMonth(), c.getUTCDate());
+}
+
+/**
+ * Epoch ms of `minute` minutes after local midnight of `day` in `timeZone` (minute may exceed 1440).
+ * Resolved without the host zone: an ambiguous (fall-back) time maps to the EARLIER instant;
+ * a time in a spring-forward gap shifts forward by the gap length (02:30 -> 03:30).
+ */
 function wallClock(day: LocalDay, minute: number, timeZone: string): number {
-  const offsetDays = Math.floor(minute / DAY_MINUTES);
-  const rest = minute - offsetDays * DAY_MINUTES;
-  const target = offsetDays === 0 ? day : localDay(day.y, day.m, day.d + offsetDays);
-  return new TZDate(target.y, target.m, target.d, Math.floor(rest / 60), rest % 60, timeZone).getTime();
+  // The wall-clock reading expressed as if it were UTC.
+  const naive = Date.UTC(day.y, day.m, day.d) + minute * MINUTE_MS;
+  // Offsets in force on either side of any transition near this time.
+  const before = offsetMs(timeZone, naive - DAY_MS);
+  const after = offsetMs(timeZone, naive + DAY_MS);
+  let best: number | null = null;
+  for (const o of [before, after]) {
+    const instant = naive - o;
+    if (offsetMs(timeZone, instant) === o && (best === null || instant < best)) best = instant;
+  }
+  // No valid candidate: the time is in a gap; read it with the pre-transition offset.
+  return best ?? naive - before;
 }
 
 /**
@@ -38,8 +63,8 @@ function dailyOccurrences(
 ): Interval[] {
   const out: Interval[] = [];
   const endMin = endMinute <= startMinute ? endMinute + DAY_MINUTES : endMinute;
-  const first = new TZDate(range.start, timeZone);
-  let day = localDay(first.getFullYear(), first.getMonth(), first.getDate() - 1);
+  const first = localDayOf(range.start, timeZone);
+  let day = localDay(first.y, first.m, first.d - 1);
   while (wallClock(day, 0, timeZone) < range.end) {
     if (include(day)) {
       const start = wallClock(day, startMinute, timeZone);
