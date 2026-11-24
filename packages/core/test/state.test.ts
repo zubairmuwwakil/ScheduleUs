@@ -1,5 +1,7 @@
 import { test, expect } from 'vitest';
-import { memberState, STALE_AFTER_MS, type AvailabilityMeta } from '../src/index.ts';
+import {
+  hasManualData, memberState, STALE_AFTER_MS, type AvailabilityMeta, type BusyBlock, type ManualRule,
+} from '../src/index.ts';
 
 const NOW = Date.parse('2026-11-24T12:00:00Z');
 const meta = (o: Partial<AvailabilityMeta> = {}): AvailabilityMeta => ({
@@ -57,4 +59,24 @@ test('boundary: exactly STALE_AFTER_MS is known, +1 ms is unknown', () => {
   const at = (ms: number) => memberState({ meta: meta({ syncEnabled: true, lastSyncAt: NOW - ms }), hasManualData: false, now: NOW });
   expect(at(STALE_AFTER_MS).state).toBe('known');
   expect(at(STALE_AFTER_MS + 1).state).toBe('unknown');
+});
+
+test('hasManualData: own rules, own manual blocks, or lastEditedAt; independent of the query window', () => {
+  const rule: ManualRule = {
+    id: 'r', userId: 'u', weekdays: [1], startMinute: 540, endMinute: 600,
+    label: null, isPrivate: false, validFrom: null, validUntil: null,
+  };
+  const block = (o: Partial<BusyBlock>): BusyBlock => ({
+    id: 'b', userId: 'u', start: NOW, end: NOW + 1000, title: null, source: 'manual', isPrivate: false, ...o,
+  });
+  const m = meta();
+  expect(hasManualData(m, [], [])).toBe(false);
+  expect(hasManualData(meta({ lastEditedAt: NOW - 10 }), [], [])).toBe(true);
+  // A loosely typed caller (e.g. snake_case `last_edited_at`) fails closed, not open.
+  expect(hasManualData(meta({ lastEditedAt: undefined as any }), [], [])).toBe(false);
+  expect(hasManualData(m, [rule], [])).toBe(true);
+  expect(hasManualData(m, [{ ...rule, userId: 'x' }], [])).toBe(false);
+  expect(hasManualData(m, [], [block({})])).toBe(true);
+  expect(hasManualData(m, [], [block({ source: 'device' })])).toBe(false);
+  expect(hasManualData(m, [], [block({ userId: 'x' })])).toBe(false);
 });

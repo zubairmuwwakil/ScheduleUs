@@ -83,6 +83,17 @@ test('stale synced user reports unknown', () => {
   expect(r.lastUpdatedAt).toBe(lastSyncAt);
 });
 
+test('manual-only user is known even with no rules or blocks in the window', () => {
+  const edited = utc('2026-11-20T00:00Z');
+  const offline = { syncEnabled: false, lastSyncAt: null };
+  expect(build({ meta: meta({ ...offline, lastEditedAt: edited }) })).toMatchObject({
+    state: 'known', lastUpdatedAt: edited, busy: [],
+  });
+  expect(build({ meta: meta({ ...offline, lastEditedAt: null }) })).toMatchObject({
+    state: 'unknown', lastUpdatedAt: null, busy: [],
+  });
+});
+
 test('index exports the full public API', () => {
   for (const name of [
     'mergeIntervals', 'subtractIntervals', 'clipIntervals', 'expandRules', 'availableWindows',

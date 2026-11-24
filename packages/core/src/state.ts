@@ -24,8 +24,22 @@ export function memberState(input: {
   return { state: fresh || hasManualData ? 'known' : 'unknown', lastUpdatedAt: meta.lastSyncAt };
 }
 
-/** True when the user has entered anything by hand: a rule, or a manual busy block. */
-export function hasManualData(userId: string, rules: ManualRule[], blocks: BusyBlock[]): boolean {
-  return rules.some((r) => r.userId === userId) ||
+/**
+ * True when the user has entered anything by hand, independent of the caller's query window:
+ * their own rules (userId match) exist in `rules`, their own manual busy blocks exist in
+ * `blocks`, or `meta.lastEditedAt` is set (a finite number; anything else, e.g. `undefined` from a
+ * loosely typed row, counts as not set). The database sets `profiles.last_edited_at` on every
+ * manual block/rule edit, so a manual-only user stays `known` even when the caller fetched
+ * blocks only for the viewed range and none fall in it. Callers must pass `lastEditedAt`
+ * from the profile row, not derive it from the fetched rows.
+ */
+export function hasManualData(
+  meta: Pick<AvailabilityMeta, 'userId' | 'lastEditedAt'>,
+  rules: ManualRule[],
+  blocks: BusyBlock[],
+): boolean {
+  const { userId } = meta;
+  return Number.isFinite(meta.lastEditedAt) ||
+    rules.some((r) => r.userId === userId) ||
     blocks.some((b) => b.userId === userId && b.source === 'manual');
 }

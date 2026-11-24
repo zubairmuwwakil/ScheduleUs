@@ -22,7 +22,7 @@ export function buildShareAvailability(input: {
   const { meta, blocks, rules, events, responses, now } = input;
   const range: Interval = { start: now, end: now + SHARE_WINDOW_DAYS * 86_400_000 };
   const { state, lastUpdatedAt } = memberState({
-    meta, hasManualData: hasManualData(meta.userId, rules, blocks), now,
+    meta, hasManualData: hasManualData(meta, rules, blocks), now,
   });
   const visible = visibleBusyFor({
     ownerId: meta.userId, audience: { kind: 'share' }, blocks, rules, timeZone: meta.timeZone,

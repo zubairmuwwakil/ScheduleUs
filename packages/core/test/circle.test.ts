@@ -188,7 +188,8 @@ test('member with only manual data is known; another user\'s rows do not count',
     label: null, isPrivate: false, validFrom: null, validUntil: null,
   };
   const { members, slots } = build([
-    member('a', { meta: meta('a', offline), rules: [rule] }), // rule belongs to b, not a
+    // rule belongs to b, not a; a has never edited anything by hand
+    member('a', { meta: meta('a', { ...offline, lastEditedAt: null }), rules: [rule] }),
     member('b', { meta: meta('b', offline), rules: [rule] }),
     member('c', { meta: meta('c', offline), blocks: [block('c', '2026-11-25T13:00Z', '2026-11-25T14:00Z', { source: 'manual' })] }),
   ]);
@@ -200,6 +201,24 @@ test('member with only manual data is known; another user\'s rows do not count',
   // b's rule: 10:00-11:00 Toronto = 15:00-16:00Z.
   expect(slotAt(slots, utc('2026-11-25T15:30Z'))).toMatchObject({ free: 1, unknown: 1, total: 3 });
   expect(slotAt(slots, utc('2026-11-25T16:30Z'))).toMatchObject({ free: 2, unknown: 1, total: 3, allFree: false });
+});
+
+test('manual-only member is known even with no rules or blocks in this range', () => {
+  // The caller fetched only this week's rows; the member's manual edits lie elsewhere,
+  // but lastEditedAt records that they have entered data by hand.
+  const edited = utc('2026-11-20T00:00Z');
+  const { members, slots } = build([
+    member('a', { meta: meta('a', { syncEnabled: false, lastSyncAt: null, lastEditedAt: edited }) }),
+    member('b', { meta: meta('b', { syncEnabled: false, lastSyncAt: null, lastEditedAt: null }) }),
+  ]);
+  expect(members.map((m) => [m.userId, m.state, m.lastUpdatedAt])).toEqual([
+    ['a', 'known', edited],
+    ['b', 'unknown', null],
+  ]);
+  // a is free over their available hours (13:00-04:00Z), b is unknown throughout.
+  expect(slotAt(slots, utc('2026-11-25T18:00Z'))).toEqual({
+    start: utc('2026-11-25T13:00Z'), end: utc('2026-11-26T04:00Z'), free: 1, unknown: 1, total: 2, allFree: false,
+  });
 });
 
 test('empty or inverted range gives no slots but still lists members', () => {
