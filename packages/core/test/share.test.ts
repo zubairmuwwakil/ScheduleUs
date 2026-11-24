@@ -125,6 +125,25 @@ test('share builder does not swallow other errors', () => {
   expect(() => build({ events: null as any })).toThrow(TypeError);
 });
 
+test('stale synced user with an old manual edit is unknown unless they have own rules', () => {
+  const stale = meta({ syncEnabled: true, lastSyncAt: NOW - 30 * DAY, lastEditedAt: NOW - 200 * DAY });
+  const range = { start: NOW, end: NOW + 28 * DAY };
+  const a = build({ meta: stale });
+  expect({ ...a, available: a.available.length }).toEqual({
+    state: 'unknown', lastUpdatedAt: NOW - 30 * DAY, range, busy: [], available: 28,
+  });
+  // Wed Nov 25 only, 09:00-10:00 Toronto = 14:00-15:00Z.
+  const rule: ManualRule = {
+    id: 'r', userId: 'a', weekdays: [3], startMinute: 540, endMinute: 600,
+    label: null, isPrivate: false, validFrom: '2026-11-25', validUntil: '2026-11-25',
+  };
+  const b = build({ meta: stale, rules: [rule] });
+  expect({ ...b, available: b.available.length }).toEqual({
+    state: 'known', lastUpdatedAt: NOW - 30 * DAY, range,
+    busy: [{ start: utc('2026-11-25T14:00Z'), end: utc('2026-11-25T15:00Z') }], available: 28,
+  });
+});
+
 test('index exports the full public API', () => {
   for (const name of [
     'mergeIntervals', 'subtractIntervals', 'clipIntervals', 'expandRules', 'availableWindows',

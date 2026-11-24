@@ -40,21 +40,29 @@ export function memberState(input: {
 }
 
 /**
- * True when the user has entered anything by hand, independent of the caller's query window:
- * their own rules (userId match) exist in `rules`, their own manual busy blocks exist in
- * `blocks`, or `meta.lastEditedAt` is set (a finite number; anything else, e.g. `undefined` from a
- * loosely typed row, counts as not set). The database sets `profiles.last_edited_at` on every
- * manual block/rule edit, so a manual-only user stays `known` even when the caller fetched
- * blocks only for the viewed range and none fall in it. Callers must pass `lastEditedAt`
- * from the profile row, not derive it from the fetched rows.
+ * True when the user has manual data that should keep them `known` (see memberState).
+ *
+ * - Always: their own rules (userId match) in `rules`, or their own manual busy blocks
+ *   (`source: 'manual'`) in `blocks`.
+ * - `meta.lastEditedAt` (a finite number; anything else, e.g. `undefined` from a loosely typed
+ *   row, counts as not set) counts ONLY when the user is not relying on a sync, i.e.
+ *   `meta.syncEnabled` is false or `meta.lastSyncAt` is null. The database sets
+ *   `profiles.last_edited_at` on every manual block/rule edit, so a manual-only user stays
+ *   `known` even when the caller fetched rows only for the viewed range and none fall in it.
+ * - For a sync-enabled user with a `lastSyncAt`, an old manual edit must not mask a stale
+ *   sync: spec 6.1 makes a stale synced member unknown unless they have manual rules/blocks
+ *   that keep counting, so only own rules/manual blocks in the input count there.
+ *
+ * Callers must pass `lastEditedAt`, `syncEnabled` and `lastSyncAt` from the profile row.
  */
 export function hasManualData(
-  meta: Pick<AvailabilityMeta, 'userId' | 'lastEditedAt'>,
+  meta: Pick<AvailabilityMeta, 'userId' | 'lastEditedAt' | 'syncEnabled' | 'lastSyncAt'>,
   rules: ManualRule[],
   blocks: BusyBlock[],
 ): boolean {
   const { userId } = meta;
-  return Number.isFinite(meta.lastEditedAt) ||
+  const notRelyingOnSync = !meta.syncEnabled || meta.lastSyncAt === null;
+  return (notRelyingOnSync && Number.isFinite(meta.lastEditedAt)) ||
     rules.some((r) => r.userId === userId) ||
     blocks.some((b) => b.userId === userId && b.source === 'manual');
 }

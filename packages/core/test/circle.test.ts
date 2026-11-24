@@ -269,6 +269,27 @@ test('cross-zone circle across a DST change: Toronto + London, London falls back
   expect(slots[slots.length - 1]!.end).toBe(range.end);
 });
 
+test('stale synced member stays unknown despite an old manual edit, unless they have own rules', () => {
+  const DAY = 86_400_000;
+  const stale = { syncEnabled: true, lastSyncAt: NOW - 30 * DAY, lastEditedAt: NOW - 200 * DAY };
+  const rule: ManualRule = {
+    id: 'r', userId: 'b', weekdays: [3], startMinute: 600, endMinute: 660,
+    label: null, isPrivate: false, validFrom: null, validUntil: null,
+  };
+  const { members } = build([
+    member('a', { meta: meta('a', stale) }),
+    member('b', { meta: meta('b', stale), rules: [rule] }),
+    member('c', { meta: meta('c', { syncEnabled: false, lastSyncAt: null, lastEditedAt: NOW - 200 * DAY }) }),
+  ]);
+  expect(members).toEqual([
+    { userId: 'a', state: 'unknown', lastUpdatedAt: NOW - 30 * DAY, busy: [] },
+    { userId: 'b', state: 'known', lastUpdatedAt: NOW - 30 * DAY, busy: [
+      { start: utc('2026-11-25T15:00Z'), end: utc('2026-11-25T16:00Z'), title: null, kind: 'busy' },
+    ] },
+    { userId: 'c', state: 'known', lastUpdatedAt: NOW - 200 * DAY, busy: [] },
+  ]);
+});
+
 test('empty or inverted range gives no slots but still lists members', () => {
   for (const range of [{ start: RANGE.start, end: RANGE.start }, { start: RANGE.end, end: RANGE.start }]) {
     const result = build(twoKnown(), { range });

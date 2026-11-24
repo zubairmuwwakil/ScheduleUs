@@ -80,3 +80,18 @@ test('hasManualData: own rules, own manual blocks, or lastEditedAt; independent 
   expect(hasManualData(m, [], [block({ source: 'device' })])).toBe(false);
   expect(hasManualData(m, [], [block({ userId: 'x' })])).toBe(false);
 });
+
+test('hasManualData: lastEditedAt counts only when the user is not relying on a sync', () => {
+  const edited = NOW - 200 * 86_400_000;
+  const rule: ManualRule = {
+    id: 'r', userId: 'u', weekdays: [1], startMinute: 540, endMinute: 600,
+    label: null, isPrivate: false, validFrom: null, validUntil: null,
+  };
+  const staleSynced = meta({ syncEnabled: true, lastSyncAt: NOW - 30 * 86_400_000, lastEditedAt: edited });
+  expect(hasManualData(staleSynced, [], [])).toBe(false);
+  expect(hasManualData(staleSynced, [rule], [])).toBe(true);
+  // Sync enabled but never synced: not relying on a sync yet, so lastEditedAt counts.
+  expect(hasManualData(meta({ syncEnabled: true, lastSyncAt: null, lastEditedAt: edited }), [], [])).toBe(true);
+  // Sync disabled: lastEditedAt counts even with a leftover lastSyncAt.
+  expect(hasManualData(meta({ syncEnabled: false, lastSyncAt: NOW - 1000, lastEditedAt: edited }), [], [])).toBe(true);
+});
