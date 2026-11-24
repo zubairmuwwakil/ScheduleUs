@@ -1,0 +1,8 @@
+export const STALE_AFTER_MS = 72 * 3600_000;
+export const DEFAULT_AVAILABLE_START_MINUTE = 480;
+export const DEFAULT_AVAILABLE_END_MINUTE = 1380;
+export const SHARE_WINDOW_DAYS = 28;
+export const SYNC_WINDOW_PAST_DAYS = 1;
+export const SYNC_WINDOW_FUTURE_DAYS = 56;
+export const MAX_CIRCLE_MEMBERS = 50;
+export const INVITE_TTL_DAYS = 7;
