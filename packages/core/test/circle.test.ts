@@ -221,6 +221,36 @@ test('manual-only member is known even with no rules or blocks in this range', (
   });
 });
 
+test('member with an invalid zone is unknown; other members are unaffected', () => {
+  const mars = member('c', {
+    meta: meta('c', { timeZone: 'Mars/Base' }), // fresh sync: memberState alone would say known
+    blocks: [block('c', '2026-11-25T15:00Z', '2026-11-25T16:00Z')],
+  });
+  const result = build([...twoKnown(), mars]);
+  expect(result.members[2]).toEqual({ userId: 'c', state: 'unknown', lastUpdatedAt: NOW, busy: [] });
+  expect(result.members.slice(0, 2).map((m) => [m.userId, m.state, m.busy.length])).toEqual([['a', 'known', 1], ['b', 'known', 1]]);
+  // Same partition as two known members, with c counted unknown in every slot.
+  const s = (start: string, end: string, free: number) =>
+    ({ start: utc(start), end: utc(end), free, unknown: 1, total: 3, allFree: false });
+  expect(result.slots).toEqual([
+    s('2026-11-25T05:00Z', '2026-11-25T13:00Z', 0),
+    s('2026-11-25T13:00Z', '2026-11-25T14:00Z', 1),
+    s('2026-11-25T14:00Z', '2026-11-25T22:00Z', 0),
+    s('2026-11-25T22:00Z', '2026-11-25T23:00Z', 1),
+    s('2026-11-25T23:00Z', '2026-11-26T04:00Z', 2),
+    s('2026-11-26T04:00Z', '2026-11-26T05:00Z', 0),
+  ]);
+  // A stale member with a bad zone keeps memberState's lastUpdatedAt too.
+  const stale = NOW - 100 * 3600_000;
+  const r2 = build([member('d', { meta: meta('d', { timeZone: 'Mars/Base', lastSyncAt: stale }) })]);
+  expect(r2.members[0]).toEqual({ userId: 'd', state: 'unknown', lastUpdatedAt: stale, busy: [] });
+});
+
+test('errors other than InvalidTimeZoneError are not swallowed', () => {
+  const broken = member('c', { events: null as any });
+  expect(() => build([...twoKnown(), broken])).toThrow(TypeError);
+});
+
 test('empty or inverted range gives no slots but still lists members', () => {
   for (const range of [{ start: RANGE.start, end: RANGE.start }, { start: RANGE.end, end: RANGE.start }]) {
     const result = build(twoKnown(), { range });

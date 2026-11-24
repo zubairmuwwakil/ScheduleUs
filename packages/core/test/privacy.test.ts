@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
 import {
+  InvalidTimeZoneError,
   visibleBusyFor,
   type Audience,
   type BusyBlock,
@@ -290,4 +291,13 @@ test('own-circle match requires a real circleId on both sides (sloppy rows defau
   const blankAudience: Audience = { kind: 'circle', circleId: '', level: 'details' };
   expect(vis(blankAudience, { events: [blankEvent], responses: [resp('e1', 'in')] }))
     .toEqual([{ ...E1, title: null, kind: 'busy' }]);
+});
+
+test('invalid owner zone propagates InvalidTimeZoneError (not swallowed)', () => {
+  for (const a of ALL_AUDIENCES) {
+    expect(() => visibleBusyFor({
+      ownerId: OWNER, audience: a, timeZone: 'Mars/Base', blocks: [block()], rules: [rule()],
+      events: [], responses: [], range: RANGE,
+    })).toThrow(InvalidTimeZoneError);
+  }
 });

@@ -3,7 +3,7 @@ import type {
   MemberState, VisibleBusy,
 } from './types.ts';
 import { subtractIntervals } from './intervals.ts';
-import { availableWindows } from './rules.ts';
+import { availableWindows, InvalidTimeZoneError } from './rules.ts';
 import { hasManualData, memberState } from './state.ts';
 import { visibleBusyFor, type Audience } from './privacy.ts';
 
@@ -37,11 +37,19 @@ export function buildCircleAvailability(input: {
     });
     const audience: Audience =
       userId === viewerId ? { kind: 'self' } : { kind: 'circle', circleId, level: m.level };
-    const busy = visibleBusyFor({
-      ownerId: userId, audience, blocks: m.blocks, rules: m.rules, timeZone: m.meta.timeZone,
-      events: m.events, responses: m.responses, range,
-    });
-    const windows = availableWindows(m.meta, range);
+    let busy: VisibleBusy[];
+    let windows: Interval[];
+    try {
+      busy = visibleBusyFor({
+        ownerId: userId, audience, blocks: m.blocks, rules: m.rules, timeZone: m.meta.timeZone,
+        events: m.events, responses: m.responses, range,
+      });
+      windows = availableWindows(m.meta, range);
+    } catch (e) {
+      // A member whose zone cannot be resolved has no trustworthy busy time or hours.
+      if (!(e instanceof InvalidTimeZoneError)) throw e;
+      return { userId, state: 'unknown' as const, lastUpdatedAt, busy: [], free: [] };
+    }
     for (const x of [...busy, ...windows]) boundaries.add(x.start).add(x.end);
     const free = state === 'known' ? subtractIntervals(windows, busy) : [];
     return { userId, state, lastUpdatedAt, busy, free };

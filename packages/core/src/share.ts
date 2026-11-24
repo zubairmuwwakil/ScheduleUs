@@ -3,7 +3,7 @@ import type {
 } from './types.ts';
 import { SHARE_WINDOW_DAYS } from './constants.ts';
 import { mergeIntervals } from './intervals.ts';
-import { availableWindows } from './rules.ts';
+import { availableWindows, InvalidTimeZoneError } from './rules.ts';
 import { hasManualData, memberState } from './state.ts';
 import { visibleBusyFor } from './privacy.ts';
 
@@ -27,11 +27,17 @@ export function buildShareAvailability(input: {
   const { state, lastUpdatedAt } = memberState({
     meta, hasManualData: hasManualData(meta, rules, blocks), now,
   });
-  const visible = visibleBusyFor({
-    ownerId: meta.userId, audience: { kind: 'share' }, blocks, rules, timeZone: meta.timeZone,
-    events, responses, range,
-  });
-  const busy = mergeIntervals(visible).map((i) => ({ start: i.start, end: i.end }));
-  const available = availableWindows(meta, range).map((i) => ({ start: i.start, end: i.end }));
-  return { state, lastUpdatedAt, range, busy, available };
+  try {
+    const visible = visibleBusyFor({
+      ownerId: meta.userId, audience: { kind: 'share' }, blocks, rules, timeZone: meta.timeZone,
+      events, responses, range,
+    });
+    const busy = mergeIntervals(visible).map((i) => ({ start: i.start, end: i.end }));
+    const available = availableWindows(meta, range).map((i) => ({ start: i.start, end: i.end }));
+    return { state, lastUpdatedAt, range, busy, available };
+  } catch (e) {
+    // Unresolvable zone: report unknown rather than a confidently empty (all-free) calendar.
+    if (!(e instanceof InvalidTimeZoneError)) throw e;
+    return { state: 'unknown', lastUpdatedAt, range, busy: [], available: [] };
+  }
 }

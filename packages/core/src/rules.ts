@@ -6,6 +6,31 @@ const DAY_MINUTES = 1440;
 const MINUTE_MS = 60_000;
 const DAY_MS = DAY_MINUTES * MINUTE_MS;
 
+/**
+ * Thrown when a time zone cannot be resolved: not an IANA name or UTC offset the runtime knows,
+ * missing/empty, or the runtime lacks the Intl support needed to read offsets (e.g. some
+ * Hermes builds without `timeZoneName: 'longOffset'`). Expanding rules in such a zone would
+ * silently produce nothing, which would read as "free all day".
+ */
+export class InvalidTimeZoneError extends RangeError {
+  readonly timeZone: string;
+  constructor(timeZone: string) {
+    super(`Invalid or unsupported time zone: ${JSON.stringify(timeZone)}`);
+    // Keep instanceof working when classes are down-levelled (e.g. Babel for Hermes).
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = 'InvalidTimeZoneError';
+    this.timeZone = timeZone;
+  }
+}
+
+/** Throws InvalidTimeZoneError unless `timeZone` yields a finite offset at `at` (or epoch 0 if `at` is not finite). */
+function assertTimeZone(timeZone: string, at: number): void {
+  const instant = Number.isFinite(at) ? at : 0;
+  if (typeof timeZone !== 'string' || timeZone === '' || !Number.isFinite(tzOffset(timeZone, new Date(instant)))) {
+    throw new InvalidTimeZoneError(timeZone);
+  }
+}
+
 /** A local calendar date. Calendar arithmetic is done in UTC, which has no DST. */
 type LocalDay = { y: number; m: number; d: number; weekday: number; iso: string };
 
@@ -76,12 +101,16 @@ function dailyOccurrences(
   return out;
 }
 
-/** Every occurrence of `rules` overlapping `range`, clipped to `range`, sorted by start. */
+/**
+ * Every occurrence of `rules` overlapping `range`, clipped to `range`, sorted by start.
+ * @throws InvalidTimeZoneError if `timeZone` cannot be resolved (checked once, even with no rules).
+ */
 export function expandRules(
   rules: ManualRule[],
   timeZone: string,
   range: Interval,
 ): Array<Interval & { ruleId: string; label: string | null; isPrivate: boolean }> {
+  assertTimeZone(timeZone, range.start);
   const out: Array<Interval & { ruleId: string; label: string | null; isPrivate: boolean }> = [];
   if (range.end <= range.start) return out;
   for (const rule of rules) {
@@ -99,11 +128,15 @@ export function expandRules(
   return out.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
-/** The user's daily available window in their zone, merged and clipped to `range`. */
+/**
+ * The user's daily available window in their zone, merged and clipped to `range`.
+ * @throws InvalidTimeZoneError if `meta.timeZone` cannot be resolved.
+ */
 export function availableWindows(
   meta: Pick<AvailabilityMeta, 'timeZone' | 'availableStartMinute' | 'availableEndMinute'>,
   range: Interval,
 ): Interval[] {
+  assertTimeZone(meta.timeZone, range.start);
   if (range.end <= range.start) return [];
   return clipIntervals(
     dailyOccurrences(meta.timeZone, range, meta.availableStartMinute, meta.availableEndMinute, () => true),

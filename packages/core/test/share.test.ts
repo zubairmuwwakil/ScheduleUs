@@ -110,6 +110,21 @@ test('manual-only user is known even with no rules or blocks in the window', () 
   });
 });
 
+test('invalid zone yields unknown with no busy and no available time', () => {
+  const monFri: ManualRule = {
+    id: 'r', userId: 'a', weekdays: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1020,
+    label: 'Work', isPrivate: false, validFrom: null, validUntil: null,
+  };
+  const r = build({ meta: meta({ timeZone: 'Mars/Base' }), rules: [monFri] });
+  expect(r).toEqual({
+    state: 'unknown', lastUpdatedAt: NOW, range: { start: NOW, end: NOW + 28 * DAY }, busy: [], available: [],
+  });
+});
+
+test('share builder does not swallow other errors', () => {
+  expect(() => build({ events: null as any })).toThrow(TypeError);
+});
+
 test('index exports the full public API', () => {
   for (const name of [
     'mergeIntervals', 'subtractIntervals', 'clipIntervals', 'expandRules', 'availableWindows',
@@ -117,5 +132,6 @@ test('index exports the full public API', () => {
   ] as const) {
     expect(typeof core[name]).toBe('function');
   }
+  expect(new core.InvalidTimeZoneError('X/Y')).toBeInstanceOf(RangeError);
   expect(core.STALE_AFTER_MS).toBe(259200000);
 });

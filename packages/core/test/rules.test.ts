@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { expandRules, availableWindows, type ManualRule } from '../src/index.ts';
+import { expandRules, availableWindows, InvalidTimeZoneError, type ManualRule } from '../src/index.ts';
 
 const TOR = 'America/Toronto';
 const MON_9_17: ManualRule = { id:'r1', userId:'u', weekdays:[1], startMinute:540, endMinute:1020,
@@ -77,4 +77,26 @@ test('spring-forward gap start shifts forward (Toronto Sun 02:00-04:00 on Mar 8 
   // 02:00 does not exist -> 03:00 EDT = 07:00Z; 04:00 EDT = 08:00Z
   const out = expandRules([SUN_0200_0400], TOR, { start: utc('2026-03-08T00:00Z'), end: utc('2026-03-09T00:00Z') });
   expect(out.map(o => [o.start, o.end])).toEqual([[utc('2026-03-08T07:00Z'), utc('2026-03-08T08:00Z')]]);
+});
+
+test('invalid zone throws InvalidTimeZoneError instead of returning nothing', () => {
+  const range = { start: utc('2026-11-23T00:00Z'), end: utc('2026-11-30T00:00Z') };
+  const expectBadZone = (fn: () => unknown, zone: string) => {
+    let err: unknown;
+    try { fn(); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(InvalidTimeZoneError);
+    expect(err).toBeInstanceOf(RangeError);
+    expect((err as Error).name).toBe('InvalidTimeZoneError');
+    expect((err as Error).message).toContain(zone);
+  };
+  expectBadZone(() => expandRules([MON_9_17], 'Mars/Base', range), 'Mars/Base');
+  expectBadZone(() => expandRules([], 'Mars/Base', range), 'Mars/Base'); // validated once per call, even with no rules
+  expectBadZone(() => availableWindows({ timeZone: 'Mars/Base', availableStartMinute: 480, availableEndMinute: 1380 }, range), 'Mars/Base');
+  // A missing or empty zone must not silently fall back to the host zone.
+  expect(() => expandRules([MON_9_17], undefined as any, range)).toThrow(InvalidTimeZoneError);
+  expect(() => availableWindows({ timeZone: '', availableStartMinute: 480, availableEndMinute: 1380 }, range))
+    .toThrow(InvalidTimeZoneError);
+  // Valid zones, including UTC and fixed offsets, still work.
+  expect(expandRules([MON_9_17], 'UTC', range)).toHaveLength(1);
+  expect(availableWindows({ timeZone: '+05:00', availableStartMinute: 480, availableEndMinute: 1380 }, range)).toHaveLength(7);
 });
