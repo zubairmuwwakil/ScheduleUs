@@ -1,5 +1,5 @@
 begin;
-select plan(45);
+select plan(49);
 
 -- Setup as postgres: A (creator), B (stranger), C (pending requester), D (member)
 select set_config('test.a', tests.new_user('a@x.test')::text, true);
@@ -100,6 +100,14 @@ select is((select count(*)::int from public.event_responses), 1, 'member D sees 
 select lives_ok($$delete from public.circle_members where user_id = auth.uid()$$, 'D leaves circle');
 select is((select count(*)::int from public.events), 0, 'departed D no longer sees events');
 
+-- Creator A leaves: loses creator powers over the circle
 reset role;
+select tests.act_as(current_setting('test.a')::uuid);
+select lives_ok($$delete from public.circle_members where user_id = auth.uid()$$, 'creator A leaves circle');
+select is_empty($$update public.circles set name = 'Defaced' returning 1$$, 'departed creator cannot rename circle');
+select is_empty($$delete from public.circles returning 1$$, 'departed creator cannot delete circle');
+reset role;
+select is((select name from public.circles where id = current_setting('test.circle')::uuid), 'Renamed', 'circle name unchanged after departed creator attempt');
+
 select * from finish();
 rollback;

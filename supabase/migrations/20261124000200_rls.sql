@@ -74,9 +74,10 @@ create policy profiles_update on public.profiles for update to authenticated
 create policy circles_select on public.circles for select to authenticated
   using (public.is_circle_member(id));
 create policy circles_update on public.circles for update to authenticated
-  using (created_by = (select auth.uid())) with check (created_by = (select auth.uid()));
+  using (created_by = (select auth.uid()) and public.is_circle_member(id))
+  with check (created_by = (select auth.uid()) and public.is_circle_member(id));
 create policy circles_delete on public.circles for delete to authenticated
-  using (created_by = (select auth.uid()));
+  using (created_by = (select auth.uid()) and public.is_circle_member(id));
 
 create policy circle_members_select on public.circle_members for select to authenticated
   using (public.is_circle_member(circle_id));
