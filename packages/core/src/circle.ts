@@ -23,6 +23,18 @@ export type CircleAvailability = {
  * What `viewerId` sees of a circle over `range`: each member's busy time filtered by their
  * level (the viewer sees their own in full), and slots partitioning `range` with how many
  * members are free / unknown. Unknown members are never free, so they block `allFree`.
+ *
+ * - `members` is in input order. Each member's `busy` items are clipped to `range` and sorted
+ *   by start then end, but NOT merged (overlaps are kept so titles stay attached).
+ * - A member's `events`/`responses` may span all of their circles: events of this circle show
+ *   titled (`kind: 'event'`), events of other circles show as untitled plain busy.
+ * - `level` on each member input is that member's own detail level in THIS circle.
+ * - A member is `unknown` per {@link memberState}; unknown members still list their visible
+ *   busy, contribute no free time, and count in every slot's `unknown`.
+ * - A member whose time zone cannot be resolved (InvalidTimeZoneError) is reported as
+ *   `unknown` with `busy: []` (lastUpdatedAt as memberState gives); other members are
+ *   unaffected. Any other error is rethrown.
+ * - Slots partition `range` exactly; adjacent slots with equal counts are merged.
  */
 export function buildCircleAvailability(input: {
   viewerId: string; circleId: string; range: Interval; now: number; members: CircleMemberInput[];

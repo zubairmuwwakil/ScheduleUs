@@ -43,6 +43,13 @@ function eventView(event: CircleEvent, audience: Audience): { title: string | nu
  * The owner's busy time as `audience` may see it: blocks, rule occurrences and active events
  * the owner responded `in` to, each clipped to `range`, sorted by start then end, NOT merged.
  * Output objects carry only start/end/title/kind. Items not owned by `ownerId` are ignored.
+ *
+ * The audience is trusted as given; the server must decide it, never the client:
+ * - `self` only when the viewer IS the owner (it reveals every title, private ones included);
+ * - `circle` `circleId` and `level` must come from the server's membership lookup (the owner's
+ *   level in a circle the viewer is actually in), not from request parameters.
+ *
+ * @throws InvalidTimeZoneError if `timeZone` cannot be resolved (for a non-empty `range`).
  */
 export function visibleBusyFor(input: {
   ownerId: string;

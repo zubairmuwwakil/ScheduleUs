@@ -14,9 +14,16 @@ export type ShareAvailability = {
 };
 
 /**
- * What a share-link viewer sees: the owner's merged busy time over the next 28 days, free/busy
- * only (no titles, no kinds). `busy` is returned even when `state` is `unknown`; the caller
- * decides how to present stale data.
+ * What a share-link viewer sees over `range` = [now, now + 28 days):
+ * - `busy`: the owner's busy time merged into plain `{start, end}` intervals: no titles, no
+ *   kinds, so events and private items are indistinguishable.
+ * - `available`: the owner's daily available hours in their zone over `range`, as
+ *   `{start, end}`. Time outside `available` is unavailable, not free (spec 6.1).
+ * - `state`/`lastUpdatedAt` per {@link memberState}. `busy` and `available` are returned even
+ *   when `state` is `unknown` (e.g. stale sync); the caller decides how to present it.
+ * - If the owner's time zone cannot be resolved (InvalidTimeZoneError), the result is
+ *   `unknown` with `busy: []` and `available: []` (lastUpdatedAt as memberState gives).
+ *   Any other error is rethrown.
  */
 export function buildShareAvailability(input: {
   meta: AvailabilityMeta; blocks: BusyBlock[]; rules: ManualRule[];

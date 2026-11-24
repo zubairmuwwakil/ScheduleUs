@@ -1,6 +1,21 @@
 import type { AvailabilityMeta, BusyBlock, ManualRule, MemberState } from './types.ts';
 import { STALE_AFTER_MS } from './constants.ts';
 
+/**
+ * Whether a member's availability can be trusted, and when it was last updated.
+ *
+ * | sync      | lastSyncAt          | hasManualData | state   | lastUpdatedAt |
+ * |-----------|---------------------|---------------|---------|---------------|
+ * | disabled  | (ignored)           | yes           | known   | lastEditedAt  |
+ * | disabled  | (ignored)           | no            | unknown | null          |
+ * | enabled   | null (never synced) | yes           | known   | lastEditedAt  |
+ * | enabled   | null (never synced) | no            | unknown | null          |
+ * | enabled   | fresh (<= 72 h)     | any           | known   | lastSyncAt    |
+ * | enabled   | stale (> 72 h)      | yes           | known   | lastSyncAt    |
+ * | enabled   | stale (> 72 h)      | no            | unknown | lastSyncAt    |
+ *
+ * Compute `hasManualData` with {@link hasManualData}.
+ */
 export function memberState(input: {
   meta: AvailabilityMeta;
   hasManualData: boolean;
