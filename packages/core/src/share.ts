@@ -1,0 +1,33 @@
+import type {
+  AvailabilityMeta, BusyBlock, CircleEvent, EventResponse, Interval, ManualRule, MemberState,
+} from './types.ts';
+import { SHARE_WINDOW_DAYS } from './constants.ts';
+import { mergeIntervals } from './intervals.ts';
+import { hasManualData, memberState } from './state.ts';
+import { visibleBusyFor } from './privacy.ts';
+
+export type ShareAvailability = {
+  state: MemberState; lastUpdatedAt: number | null; range: Interval; busy: Interval[];
+};
+
+/**
+ * What a share-link viewer sees: the owner's merged busy time over the next 28 days, free/busy
+ * only (no titles, no kinds). `busy` is returned even when `state` is `unknown`; the caller
+ * decides how to present stale data.
+ */
+export function buildShareAvailability(input: {
+  meta: AvailabilityMeta; blocks: BusyBlock[]; rules: ManualRule[];
+  events: CircleEvent[]; responses: EventResponse[]; now: number;
+}): ShareAvailability {
+  const { meta, blocks, rules, events, responses, now } = input;
+  const range: Interval = { start: now, end: now + SHARE_WINDOW_DAYS * 86_400_000 };
+  const { state, lastUpdatedAt } = memberState({
+    meta, hasManualData: hasManualData(meta.userId, rules, blocks), now,
+  });
+  const visible = visibleBusyFor({
+    ownerId: meta.userId, audience: { kind: 'share' }, blocks, rules, timeZone: meta.timeZone,
+    events, responses, range,
+  });
+  const busy = mergeIntervals(visible).map((i) => ({ start: i.start, end: i.end }));
+  return { state, lastUpdatedAt, range, busy };
+}

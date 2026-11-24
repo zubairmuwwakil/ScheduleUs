@@ -4,7 +4,7 @@ import type {
 } from './types.ts';
 import { subtractIntervals } from './intervals.ts';
 import { availableWindows } from './rules.ts';
-import { memberState } from './state.ts';
+import { hasManualData, memberState } from './state.ts';
 import { visibleBusyFor, type Audience } from './privacy.ts';
 
 export type CircleMemberInput = {
@@ -32,10 +32,9 @@ export function buildCircleAvailability(input: {
 
   const computed = input.members.map((m) => {
     const userId = m.meta.userId;
-    const hasManualData =
-      m.rules.some((r) => r.userId === userId) ||
-      m.blocks.some((b) => b.userId === userId && b.source === 'manual');
-    const { state, lastUpdatedAt } = memberState({ meta: m.meta, hasManualData, now });
+    const { state, lastUpdatedAt } = memberState({
+      meta: m.meta, hasManualData: hasManualData(userId, m.rules, m.blocks), now,
+    });
     const audience: Audience =
       userId === viewerId ? { kind: 'self' } : { kind: 'circle', circleId, level: m.level };
     const busy = visibleBusyFor({
