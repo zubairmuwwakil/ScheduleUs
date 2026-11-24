@@ -1,4 +1,4 @@
-# avail (working name)
+# ScheduleUs
 
 Group availability app. See `docs/superpowers/specs/` for the design and `docs/superpowers/plans/` for build plans.
 
