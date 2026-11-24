@@ -24,10 +24,16 @@ function ownItemTitle(title: string | null, isPrivate: boolean, audience: Audien
  * Deny-by-default: only the self viewer and the event's own circle see it as a titled event.
  * Everywhere else (other circles, share viewers) it is plain untitled busy, so the slot cannot
  * even be recognised as a group event (spec 6.5; deliberately overrides the plan brief).
+ * The own-circle match needs a non-empty string circleId on the audience that equals the
+ * event's, so a loosely typed caller (e.g. raw `circle_id` rows) cannot match on
+ * `undefined === undefined`.
  */
 function eventView(event: CircleEvent, audience: Audience): { title: string | null; kind: 'busy' | 'event' } {
   if (audience.kind === 'self') return { title: event.title, kind: 'event' };
-  if (audience.kind === 'circle' && event.circleId === audience.circleId) {
+  if (
+    audience.kind === 'circle' && typeof audience.circleId === 'string' && audience.circleId !== '' &&
+    event.circleId === audience.circleId
+  ) {
     return { title: event.title, kind: 'event' };
   }
   return { title: null, kind: 'busy' };

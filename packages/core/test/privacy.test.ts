@@ -271,3 +271,23 @@ test('never includes fields other than start,end,title,kind', () => {
     }
   }
 });
+
+// A loosely typed caller passing raw DB rows (snake_case `circle_id`) and an audience built
+// without a circleId must not get the event title through `undefined === undefined`.
+test('own-circle match requires a real circleId on both sides (sloppy rows default-deny)', () => {
+  const { circleId: _drop, ...rest } = event({ title: 'Surprise party for Sam' });
+  const sloppyEvent = { ...rest, circle_id: 'c1' } as any as CircleEvent;
+  const sloppyAudiences = [
+    { kind: 'circle', level: 'details' },
+    { kind: 'circle', level: 'free_busy', circleId: undefined },
+  ] as any as Audience[];
+  for (const audience of sloppyAudiences) {
+    expect(vis(audience, { events: [sloppyEvent], responses: [resp('e1', 'in')] }))
+      .toEqual([{ ...E1, title: null, kind: 'busy' }]);
+  }
+  // Empty-string ids on both sides are not a match either.
+  const blankEvent = event({ circleId: '', title: 'Surprise party for Sam' });
+  const blankAudience: Audience = { kind: 'circle', circleId: '', level: 'details' };
+  expect(vis(blankAudience, { events: [blankEvent], responses: [resp('e1', 'in')] }))
+    .toEqual([{ ...E1, title: null, kind: 'busy' }]);
+});

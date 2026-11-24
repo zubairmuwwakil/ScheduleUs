@@ -99,6 +99,23 @@ test('an active event the member is in does make them busy', () => {
   expect(slotAt(slots, utc('2026-11-26T01:00Z'))).toMatchObject({ free: 1, allFree: false });
 });
 
+test('a member\'s event shows as titled only when it belongs to this circle', () => {
+  // A is `in` on an active event in this circle and on one in another circle; B views.
+  const here = { id: 'here', circleId: CIRCLE, title: 'Dinner', status: 'active' as const,
+    start: utc('2026-11-26T00:00Z'), end: utc('2026-11-26T02:00Z') };
+  const elsewhere = { id: 'elsewhere', circleId: 'c2', title: 'Book club', status: 'active' as const,
+    start: utc('2026-11-26T03:00Z'), end: utc('2026-11-26T04:00Z') };
+  const a = member('a', {
+    level: 'details', events: [here, elsewhere],
+    responses: [{ eventId: 'here', userId: 'a', response: 'in' }, { eventId: 'elsewhere', userId: 'a', response: 'in' }],
+  });
+  const result = build([a, member('b')], { viewerId: 'b' });
+  expect(result.members[0]!.busy).toEqual([
+    { start: utc('2026-11-26T00:00Z'), end: utc('2026-11-26T02:00Z'), title: 'Dinner', kind: 'event' },
+    { start: utc('2026-11-26T03:00Z'), end: utc('2026-11-26T04:00Z'), title: null, kind: 'busy' },
+  ]);
+});
+
 test('viewer sees own titles, others filtered by their level', () => {
   const a = member('a', { level: 'free_busy', blocks: [
     block('a', '2026-11-25T13:00Z', '2026-11-25T14:00Z', { title: 'Therapy', isPrivate: true }),
