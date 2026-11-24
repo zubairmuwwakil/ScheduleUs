@@ -130,21 +130,38 @@ test('self sees titles of events in every circle', () => {
   ]);
 });
 test('details circle sees title of its own event', () => {
-  expect(vis(DETAILS, twoCircleEvents)[0]).toEqual({ ...E1, title: 'Board games', kind: 'event' });
+  expect(vis(DETAILS, { events: [event()], responses: [resp('e1', 'in')] }))
+    .toEqual([{ ...E1, title: 'Board games', kind: 'event' }]);
 });
 test('free_busy circle still sees title of its own event', () => {
-  expect(vis(FREE_BUSY, twoCircleEvents)[0]).toEqual({ ...E1, title: 'Board games', kind: 'event' });
+  expect(vis(FREE_BUSY, { events: [event()], responses: [resp('e1', 'in')] }))
+    .toEqual([{ ...E1, title: 'Board games', kind: 'event' }]);
 });
-test('event from another circle is untitled even at details', () => {
+// Spec 6.5: outside its own circle an opted-in event is plain busy, so other circles
+// cannot even tell the slot is a group event (deliberate deviation from the brief's kind rule).
+test('event from another circle is untitled plain busy even at details', () => {
   expect(vis(DETAILS, twoCircleEvents)).toEqual([
     { ...E1, title: 'Board games', kind: 'event' },
-    { ...E2, title: null, kind: 'event' },
+    { ...E2, title: null, kind: 'busy' },
   ]);
 });
-test('event from another circle is untitled at free_busy', () => {
+test('event from another circle is untitled plain busy at free_busy', () => {
   expect(vis(FREE_BUSY, twoCircleEvents)).toEqual([
     { ...E1, title: 'Board games', kind: 'event' },
-    { ...E2, title: null, kind: 'event' },
+    { ...E2, title: null, kind: 'busy' },
+  ]);
+});
+test('circle sharing no event with the owner sees every event as plain busy', () => {
+  const other: Audience = { kind: 'circle', circleId: 'c3', level: 'details' };
+  expect(vis(other, twoCircleEvents)).toEqual([
+    { ...E1, title: null, kind: 'busy' },
+    { ...E2, title: null, kind: 'busy' },
+  ]);
+});
+test('share audience sees events as plain busy', () => {
+  expect(vis(SHARE, twoCircleEvents)).toEqual([
+    { ...E1, title: null, kind: 'busy' },
+    { ...E2, title: null, kind: 'busy' },
   ]);
 });
 test('share audience never has titles', () => {
@@ -155,8 +172,8 @@ test('share audience never has titles', () => {
   expect(out).toEqual([
     { ...R, title: null, kind: 'busy' },
     { ...B, title: null, kind: 'busy' },
-    { ...E1, title: null, kind: 'event' },
-    { ...E2, title: null, kind: 'event' },
+    { ...E1, title: null, kind: 'busy' },
+    { ...E2, title: null, kind: 'busy' },
   ]);
 });
 

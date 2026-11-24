@@ -20,13 +20,17 @@ function ownItemTitle(title: string | null, isPrivate: boolean, audience: Audien
 }
 
 /**
- * Title of a circle event the owner is in, as seen by `audience`.
- * Event titles never leave their own circle; share viewers never see titles.
+ * How a circle event the owner is in appears to `audience`: title and kind decided together.
+ * Deny-by-default: only the self viewer and the event's own circle see it as a titled event.
+ * Everywhere else (other circles, share viewers) it is plain untitled busy, so the slot cannot
+ * even be recognised as a group event (spec 6.5; deliberately overrides the plan brief).
  */
-function eventTitle(event: CircleEvent, audience: Audience): string | null {
-  if (audience.kind === 'self') return event.title;
-  if (audience.kind === 'circle' && event.circleId === audience.circleId) return event.title;
-  return null;
+function eventView(event: CircleEvent, audience: Audience): { title: string | null; kind: 'busy' | 'event' } {
+  if (audience.kind === 'self') return { title: event.title, kind: 'event' };
+  if (audience.kind === 'circle' && event.circleId === audience.circleId) {
+    return { title: event.title, kind: 'event' };
+  }
+  return { title: null, kind: 'busy' };
 }
 
 /**
@@ -71,7 +75,8 @@ export function visibleBusyFor(input: {
   }
   for (const ev of input.events) {
     if (ev.status !== 'active' || response.get(ev.id) !== 'in') continue;
-    push(ev.start, ev.end, eventTitle(ev, audience), 'event');
+    const view = eventView(ev, audience);
+    push(ev.start, ev.end, view.title, view.kind);
   }
 
   return out.sort((a, b) => a.start - b.start || a.end - b.end);
