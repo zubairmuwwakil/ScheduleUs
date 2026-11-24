@@ -1,0 +1,78 @@
+import type {
+  BusyBlock, CircleEvent, DetailLevel, EventResponse, Interval, ManualRule, VisibleBusy,
+} from './types.ts';
+import { expandRules } from './rules.ts';
+
+/** Who is looking at the owner's calendar. */
+export type Audience =
+  | { kind: 'self' }
+  | { kind: 'circle'; circleId: string; level: DetailLevel } // owner's level in that circle
+  | { kind: 'share' };
+
+/**
+ * Title of an owner's busy block or rule occurrence as seen by `audience`.
+ * Default-deny: only the self viewer, or a `details` circle for a non-private item, gets the title.
+ */
+function ownItemTitle(title: string | null, isPrivate: boolean, audience: Audience): string | null {
+  if (audience.kind === 'self') return title;
+  if (audience.kind === 'circle' && audience.level === 'details' && isPrivate === false) return title;
+  return null;
+}
+
+/**
+ * Title of a circle event the owner is in, as seen by `audience`.
+ * Event titles never leave their own circle; share viewers never see titles.
+ */
+function eventTitle(event: CircleEvent, audience: Audience): string | null {
+  if (audience.kind === 'self') return event.title;
+  if (audience.kind === 'circle' && event.circleId === audience.circleId) return event.title;
+  return null;
+}
+
+/**
+ * The owner's busy time as `audience` may see it: blocks, rule occurrences and active events
+ * the owner responded `in` to, each clipped to `range`, sorted by start then end, NOT merged.
+ * Output objects carry only start/end/title/kind. Items not owned by `ownerId` are ignored.
+ */
+export function visibleBusyFor(input: {
+  ownerId: string;
+  audience: Audience;
+  blocks: BusyBlock[];
+  rules: ManualRule[];
+  timeZone: string; // owner's zone, for rule expansion
+  events: CircleEvent[]; // events from ANY circle the owner belongs to
+  responses: EventResponse[]; // owner's responses
+  range: Interval;
+}): VisibleBusy[] {
+  const { ownerId, audience, range } = input;
+  const out: VisibleBusy[] = [];
+  if (!(range.end > range.start)) return out;
+
+  const push = (start: number, end: number, title: string | null, kind: 'busy' | 'event') => {
+    const s = Math.max(start, range.start);
+    const e = Math.min(end, range.end);
+    if (e > s) out.push({ start: s, end: e, title, kind });
+  };
+
+  for (const b of input.blocks) {
+    if (b.userId !== ownerId) continue;
+    push(b.start, b.end, ownItemTitle(b.title, b.isPrivate, audience), 'busy');
+  }
+
+  const ownRules = input.rules.filter((r) => r.userId === ownerId);
+  for (const o of expandRules(ownRules, input.timeZone, range)) {
+    push(o.start, o.end, ownItemTitle(o.label, o.isPrivate, audience), 'busy');
+  }
+
+  // Owner's latest response per event (last in array order wins).
+  const response = new Map<string, 'in' | 'out'>();
+  for (const r of input.responses) {
+    if (r.userId === ownerId) response.set(r.eventId, r.response);
+  }
+  for (const ev of input.events) {
+    if (ev.status !== 'active' || response.get(ev.id) !== 'in') continue;
+    push(ev.start, ev.end, eventTitle(ev, audience), 'event');
+  }
+
+  return out.sort((a, b) => a.start - b.start || a.end - b.end);
+}
