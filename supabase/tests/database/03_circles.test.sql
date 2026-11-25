@@ -1,5 +1,5 @@
 begin;
-select plan(69);
+select plan(91);
 
 select set_config('test.a', tests.new_user('a@x.test')::text, true);
 select set_config('test.b', tests.new_user('b@x.test')::text, true);
@@ -204,6 +204,68 @@ insert into public.join_requests (circle_id, user_id) values (current_setting('t
 select set_config('test.rd', (select id::text from public.join_requests where circle_id = current_setting('test.cf')::uuid), true);
 select tests.act_as(current_setting('test.a')::uuid);
 select throws_ok($$select public.approve_join(current_setting('test.rd')::uuid)$$, 'P0001', 'circle_full', 'approve_join on a full circle fails');
+
+-- Creator succession: A creates a circle; B then D join later (explicit joined_at)
+reset role;
+select tests.act_as(current_setting('test.a')::uuid);
+select set_config('test.s1', public.create_circle('Succession', 'friends')::text, true);
+reset role;
+insert into public.circle_members (circle_id, user_id, joined_at) values
+  (current_setting('test.s1')::uuid, current_setting('test.d')::uuid, now() + interval '2 hours'),
+  (current_setting('test.s1')::uuid, current_setting('test.b')::uuid, now() + interval '1 hour');
+insert into public.events (circle_id, created_by, title, start_at, end_at)
+values (current_setting('test.s1')::uuid, current_setting('test.a')::uuid, 'Picnic', '2026-12-05 12:00+00', '2026-12-05 14:00+00');
+select tests.act_as(current_setting('test.a')::uuid);
+select lives_ok($$delete from public.circle_members where circle_id = current_setting('test.s1')::uuid and user_id = auth.uid()$$, 'creator leaves circle');
+reset role;
+select is((select created_by from public.circles where id = current_setting('test.s1')::uuid), current_setting('test.b')::uuid,
+  'earliest-joined remaining member becomes creator');
+select tests.act_as(current_setting('test.b')::uuid);
+select isnt_empty($$update public.circles set name = 'Ours now' where id = current_setting('test.s1')::uuid returning 1$$, 'successor can rename circle');
+select lives_ok($$select public.remove_member(current_setting('test.s1')::uuid, current_setting('test.d')::uuid)$$, 'successor can remove a member');
+select throws_ok($$select public.remove_member(current_setting('test.s1')::uuid, auth.uid())$$, 'P0001', 'cannot_remove_self', 'successor cannot remove self');
+reset role;
+select is((select count(*)::int from public.circle_members where circle_id = current_setting('test.s1')::uuid), 1, 'only successor remains');
+select tests.act_as(current_setting('test.b')::uuid);
+select lives_ok($$delete from public.circle_members where circle_id = current_setting('test.s1')::uuid and user_id = auth.uid()$$, 'last member leaves');
+reset role;
+select is_empty($$select 1 from public.circles where id = current_setting('test.s1')::uuid$$, 'circle deleted when last member leaves');
+select is_empty($$select 1 from public.events where circle_id = current_setting('test.s1')::uuid$$, 'its events are deleted too');
+
+-- Creator account deletion: circle, other memberships and events survive
+select set_config('test.s2', gen_random_uuid()::text, true);
+insert into public.circles (id, name, created_by) values (current_setting('test.s2')::uuid, 'Survivors', current_setting('test.a')::uuid);
+insert into public.circle_members (circle_id, user_id, joined_at) values
+  (current_setting('test.s2')::uuid, current_setting('test.a')::uuid, now()),
+  (current_setting('test.s2')::uuid, current_setting('test.c')::uuid, now() + interval '2 hours'),
+  (current_setting('test.s2')::uuid, current_setting('test.d')::uuid, now() + interval '1 hour');
+insert into public.events (id, circle_id, created_by, title, start_at, end_at) values
+  ('00000000-0000-0000-0000-0000000000a1', current_setting('test.s2')::uuid, current_setting('test.a')::uuid, 'By A', '2026-12-06 12:00+00', '2026-12-06 13:00+00'),
+  ('00000000-0000-0000-0000-0000000000d1', current_setting('test.s2')::uuid, current_setting('test.d')::uuid, 'By D', '2026-12-07 12:00+00', '2026-12-07 13:00+00');
+select lives_ok($$delete from auth.users where id = current_setting('test.a')::uuid$$, 'creator account deleted');
+select is((select count(*)::int from public.circles where id = current_setting('test.s2')::uuid), 1, 'circle survives creator account deletion');
+select is((select created_by from public.circles where id = current_setting('test.s2')::uuid), current_setting('test.d')::uuid,
+  'created_by passes to the earliest-joined remaining member');
+select is((select count(*)::int from public.circle_members where circle_id = current_setting('test.s2')::uuid), 2, 'other memberships survive');
+select is((select created_by from public.events where id = '00000000-0000-0000-0000-0000000000d1'), current_setting('test.d')::uuid,
+  'other member''s event survives');
+select ok(exists (select 1 from public.events where id = '00000000-0000-0000-0000-0000000000a1' and created_by is null),
+  'deleted creator''s event stays with created_by null');
+select is_empty($$select 1 from public.circles where id = current_setting('test.c2')::uuid$$, 'circle whose only member was deleted is gone');
+select ok((select c.created_by is not null and exists (select 1 from public.circle_members m where m.circle_id = c.id and m.user_id = c.created_by)
+    from public.circles c where c.id = current_setting('test.cf')::uuid),
+  'big circle passes creator to a remaining member');
+select is((select count(*)::int from public.circle_members where circle_id = current_setting('test.cf')::uuid), 49, 'big circle keeps its other 49 members');
+select tests.act_as(current_setting('test.d')::uuid);
+select isnt_empty($$update public.circles set name = 'Still here' where id = current_setting('test.s2')::uuid returning 1$$, 'successor D can rename');
+
+-- Deleting a circle still cascades cleanly
+select isnt_empty($$delete from public.circles where id = current_setting('test.s2')::uuid returning 1$$, 'creator deletes circle');
+reset role;
+select is((select count(*)::int from public.circle_members where circle_id = current_setting('test.s2')::uuid)
+  + (select count(*)::int from public.events where circle_id = current_setting('test.s2')::uuid), 0,
+  'circle deletion cascades members and events');
+select is((select count(*)::int from public.circles where id = current_setting('test.s2')::uuid), 0, 'deleted circle stays deleted');
 
 select * from finish();
 rollback;

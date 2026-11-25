@@ -71,14 +71,14 @@ isOneToOne: false
                   ]
                 },"circles": {
                   Row: {
-                    "created_at": string,"created_by": string,"id": string,"name": string,"template": string | null
+                    "created_at": string,"created_by": string | null,"id": string,"name": string,"template": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by": string,"id"?: string,"name": string,"template"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"name": string,"template"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string,"id"?: string,"name"?: string,"template"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"name"?: string,"template"?: string | null
                   }
                   Relationships: [
                     {

@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(46);
 
 select set_config('test.a', tests.new_user('a@x.test')::text, true);
 select set_config('test.c', tests.new_user('c@x.test')::text, true);
@@ -88,6 +88,41 @@ select is((select count(*)::int from public.busy_blocks where user_id = current_
   'X disabling sync does not delete A rows');
 select is((select is_private from public.busy_blocks where external_id = 'ext-1' and user_id = current_setting('test.a')::uuid), true,
   'X set_event_private does not touch A rows');
+
+-- Recurring device events: occurrences share the series external_id (X)
+select tests.act_as(current_setting('test.x')::uuid);
+select lives_ok($$select public.replace_device_blocks('2026-12-01 00:00+00', '2026-12-08 00:00+00', $j$[
+  {"external_id":"r-1","start_at":"2026-12-02 09:00+00","end_at":"2026-12-02 09:30+00","title":"Standup"},
+  {"external_id":"r-1","start_at":"2026-12-03 09:00+00","end_at":"2026-12-03 09:30+00","title":"Standup"}]$j$)$$,
+  'two occurrences sharing external_id sync');
+select is((select count(*)::int from public.busy_blocks where external_id = 'r-1'), 2, 'both occurrences stored');
+select public.set_event_private('r-1', true);
+select is((select count(*)::int from public.busy_blocks where external_id = 'r-1' and is_private), 2,
+  'set_event_private on the series id marks every occurrence');
+select public.replace_device_blocks('2026-12-01 00:00+00', '2026-12-08 00:00+00', $j$[
+  {"external_id":"r-1","start_at":"2026-12-02 09:00+00","end_at":"2026-12-02 09:30+00","title":"Standup"},
+  {"external_id":"r-1","start_at":"2026-12-03 09:00+00","end_at":"2026-12-03 09:30+00","title":"Standup"},
+  {"external_id":"r-1","start_at":"2026-12-04 09:00+00","end_at":"2026-12-04 09:30+00","title":"Standup"}]$j$);
+select is((select count(*)::int from public.busy_blocks where external_id = 'r-1' and is_private), 3,
+  'every occurrence stays private after re-sync');
+select throws_ok($$select public.replace_device_blocks('2026-12-01 00:00+00', '2026-12-08 00:00+00', $j$[
+  {"external_id":"r-2","start_at":"2026-12-02 09:00+00","end_at":"2026-12-02 09:30+00"},
+  {"external_id":"r-2","start_at":"2026-12-02 09:00+00","end_at":"2026-12-02 10:00+00"}]$j$)$$,
+  'P0001', 'duplicate_block', 'duplicate (external_id, start_at) pair rejected');
+select is((select count(*)::int from public.busy_blocks where source = 'device'), 3, 'rejected payload writes nothing');
+select throws_ok($$select public.replace_device_blocks(null, '2026-12-08 00:00+00', '[]')$$,
+  'P0001', 'invalid_window', 'null window start rejected');
+select throws_ok($$select public.replace_device_blocks('2026-12-01 00:00+00', null, '[]')$$,
+  'P0001', 'invalid_window', 'null window end rejected');
+-- a stored block entirely outside the window whose external_id reappears in the payload
+select public.replace_device_blocks('2026-12-15 00:00+00', '2026-12-22 00:00+00', $j$[
+  {"external_id":"r-out","start_at":"2026-12-20 09:00+00","end_at":"2026-12-20 10:00+00"}]$j$);
+select lives_ok($$select public.replace_device_blocks('2026-12-01 00:00+00', '2026-12-08 00:00+00', $j$[
+  {"external_id":"r-out","start_at":"2026-12-20 09:00+00","end_at":"2026-12-20 11:00+00"}]$j$)$$,
+  'out-of-window block reappearing in payload does not collide');
+select is((select end_at from public.busy_blocks where external_id = 'r-out'), '2026-12-20 11:00+00'::timestamptz,
+  'out-of-window block replaced by payload version');
+reset role;
 
 -- C (free_busy only) syncs titled blocks: titles null
 select tests.act_as(current_setting('test.c')::uuid);
